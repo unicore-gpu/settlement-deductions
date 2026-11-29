@@ -380,6 +380,22 @@ contract SpecCoverageTest is Test {
     }
 
     // ------------------------------------------------------------ section 7: profile
+    /// Section 7, rule 7: the profile reports each task's asset, so a reader finds it
+    /// through the escrow's `deductionPolicy()` without any getter on the escrow.
+    function test_the_profile_reports_each_tasks_asset() public {
+        (SettlementDeductionPolicy p, ExampleEscrow e) = _deploy(schedule, 5000);
+        uint256 id = _task(e, 100 * U);
+        vm.prank(creator);
+        uint256 native = e.createTask{value: 1 ether}(address(0), 1 ether, worker);
+        ISettlementDeductionPolicy viaEscrow = ISettlementDeductionPolicy(e.deductionPolicy());
+        assertEq(address(viaEscrow), address(p));
+        assertEq(viaEscrow.assetOf(id), address(usd));
+        assertEq(viaEscrow.assetOf(native), address(0), "zero is native currency");
+        assertEq(viaEscrow.assetOf(id), e.assetOf(id));
+        vm.expectRevert("Deductions: unknown task");
+        viaEscrow.assetOf(native + 1);
+    }
+
     function test_zero_rate_locks_nothing() public {
         schedule.set(treasury, 0);
         (SettlementDeductionPolicy p, ExampleEscrow e) = _deploy(schedule, 5000);

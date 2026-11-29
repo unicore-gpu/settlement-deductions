@@ -7,7 +7,10 @@ import {ISettlementDeductions, ISettlementCredit, ISettlementVault} from "../src
 import {ExampleEscrow} from "../src/examples/ExampleEscrow.sol";
 import {Schedule} from "./SettlementDeductionPolicy.t.sol";
 
-/// A token that logs its transfers and, like ERC-777, may call the sender's hook first.
+/// A token that logs its transfers and may first call a hook that anyone can set. An
+/// ERC-777 token calls before the move only the holder's own hook (`tokensToSend`), which
+/// only the holder or its ERC-1820 manager can register; the payee's hook
+/// (`tokensReceived`) runs after the move.
 contract HookToken {
     event Transfer(address indexed from, address indexed to, uint256 value);
     mapping(address => uint256) public balanceOf;

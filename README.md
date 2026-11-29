@@ -24,7 +24,7 @@ The specification is in [ERC-draft.md](ERC-draft.md). Status: **Draft**, submitt
 
 | Path | What it is |
 |---|---|
-| `src/interfaces/ISettlementDeductions.sol` | The policy interface, the escrow's credit interface (`ISettlementCredit`) and the optional `ISettlementVault` |
+| `src/interfaces/ISettlementDeductions.sol` | The policy interface, the escrow's credit interface (`ISettlementCredit`) and `ISettlementVault`, required of an escrow that pays from another address |
 | `src/interfaces/ISettlementDeductionPolicy.sol` | The optional reference-policy profile |
 | `src/interfaces/ITaxSchedule.sol` | A tax schedule the reference policy reads at task creation |
 | `src/SettlementDeductionPolicy.sol` | Reference policy: tax locked per task, payee-made assignments only their recipient can release, one cap, permissionless claims |
