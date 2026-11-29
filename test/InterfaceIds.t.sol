@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
-import {ISettlementDeductions, ISettlementCredit} from "../src/interfaces/ISettlementDeductions.sol";
+import {ISettlementDeductions, ISettlementCredit, ISettlementVault} from "../src/interfaces/ISettlementDeductions.sol";
 import {ISettlementDeductionPolicy} from "../src/interfaces/ISettlementDeductionPolicy.sol";
 import {ITaxSchedule} from "../src/interfaces/ITaxSchedule.sol";
 
@@ -11,8 +11,9 @@ contract InterfaceIdsTest is Test {
     function test_interface_ids() public pure {
         assertEq(type(ISettlementDeductions).interfaceId, bytes4(0x77f547ff));
         assertEq(type(ISettlementCredit).interfaceId, bytes4(0x3a440a3e));
-        assertEq(type(ISettlementDeductionPolicy).interfaceId, bytes4(0x80ba847a));
+        assertEq(type(ISettlementDeductionPolicy).interfaceId, bytes4(0xfd0d0bd6));
         assertEq(type(ITaxSchedule).interfaceId, bytes4(0xbbb356a6));
+        assertEq(type(ISettlementVault).interfaceId, bytes4(0xdaa0bfba));
     }
 
     function test_event_topics() public pure {
