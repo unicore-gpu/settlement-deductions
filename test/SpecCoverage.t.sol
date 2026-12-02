@@ -379,6 +379,20 @@ contract SpecCoverageTest is Test {
         assertEq(usd.balanceOf(address(p)), withdrawn);
     }
 
+    /// Section 5, requirement 13: the vault stays readable for a task after it ends.
+    function test_the_vault_stays_readable_after_the_task_ends() public {
+        (, ExampleEscrow e) = _deploy(schedule, 5000);
+        uint256 id = _task(e, 100 * U);
+        assertEq(e.vaultOf(id), address(e));
+        vm.startPrank(creator);
+        e.payPart(id, 40 * U);
+        e.refund(id);
+        vm.stopPrank();
+        assertEq(e.vaultOf(id), address(e), "after the last payout and the refund");
+        e.withdrawCredit(id, address(e.deductionPolicy()));
+        assertEq(e.vaultOf(id), address(e), "after the credit is withdrawn");
+    }
+
     // ------------------------------------------------------------ section 7: profile
     /// Section 7, rule 7: the profile reports each task's asset, so a reader finds it
     /// through the escrow's `deductionPolicy()` without any getter on the escrow.

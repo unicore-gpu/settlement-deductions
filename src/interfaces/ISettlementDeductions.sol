@@ -62,10 +62,10 @@ interface ISettlementCredit {
 }
 
 /// @title  ISettlementVault — where a task's funds are held.
-/// @notice Required of an escrow that holds a task's funds at another address, such as a
-///         vault per task: the transfers that match its events are made from that address.
-///         An escrow without it pays from itself. The same function as `vaultOf` in the
-///         token-bound task tender draft.
+/// @notice Required of every escrow with a policy: the transfers that match its events
+///         are made from the address it returns, the escrow itself or another address
+///         such as a vault per task. The same function as `vaultOf` in the token-bound
+///         task tender draft.
 interface ISettlementVault {
     /// @notice The address that holds the funds of `taskId` and pays them out. Fixed.
     function vaultOf(uint256 taskId) external view returns (address);
