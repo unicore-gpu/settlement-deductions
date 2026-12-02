@@ -41,7 +41,8 @@ interface ISettlementCredit {
                         address indexed payee, uint256 amount, uint256 deducted);
     /// Also emitted when the policy failed or answered invalidly and the payout was made in full.
     event DeductionsSkipped(uint256 indexed taskId, uint256 indexed settlementId);
-    /// Emitted when the payee could not receive its payout and `amount` was credited to it.
+    /// Emitted whenever a payout's `amount - deducted` is credited to the payee instead of
+    /// transferred, whether or not a transfer was tried; `amount` here is the sum credited.
     event PayoutCredited(uint256 indexed taskId, uint256 indexed settlementId,
                          address indexed payee, uint256 amount);
     /// Emitted when the credit of `account` on `taskId` is withdrawn.
