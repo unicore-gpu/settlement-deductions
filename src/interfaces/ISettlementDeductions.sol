@@ -22,8 +22,8 @@ interface ISettlementDeductions {
     function onTaskCreated(uint256 taskId, address asset, uint256 amountPerSettlement) external;
 
     /// @notice Called by the escrow before every payout to `payee` on `taskId`.
-    /// @dev Runs on the escrow's fixed gas budget: makes no external calls, and should
-    ///      create no storage. Never answers more than `amount`.
+    /// @dev Runs on the escrow's fixed gas budget: makes no external calls, and writes no
+    ///      storage slot that was zero before the payout. Never answers more than `amount`.
     /// @return total The amount taken out of `amount`; the escrow pays `payee` the rest.
     function deductions(uint256 taskId, uint256 settlementId, address payee, uint256 amount)
         external returns (uint256 total);
