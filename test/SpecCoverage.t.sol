@@ -379,6 +379,37 @@ contract SpecCoverageTest is Test {
         assertEq(usd.balanceOf(address(p)), withdrawn);
     }
 
+    /// Section 5, preamble: an escrow without a policy emits neither PayoutSettled nor
+    /// DeductionsSkipped.
+    function test_an_escrow_without_a_policy_emits_no_payout_event() public {
+        ExampleEscrow e = new ExampleEscrow(ISettlementDeductions(address(0)));
+        uint256 id = _task(e, 100 * U);
+        vm.recordLogs();
+        vm.prank(creator);
+        e.pay(id);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertGt(logs.length, 0, "the escrow's own Paid event is logged");
+        for (uint256 i = 0; i < logs.length; i++) {
+            assertTrue(logs[i].topics[0] != ISettlementCredit.PayoutSettled.selector, "no PayoutSettled");
+            assertTrue(logs[i].topics[0] != ISettlementCredit.DeductionsSkipped.selector, "no DeductionsSkipped");
+        }
+        assertEq(usd.balanceOf(worker), 100 * U, "paid in full");
+    }
+
+    /// Section 5, requirement 13: the vault stays readable for a task after it ends.
+    function test_the_vault_stays_readable_after_the_task_ends() public {
+        (, ExampleEscrow e) = _deploy(schedule, 5000);
+        uint256 id = _task(e, 100 * U);
+        assertEq(e.vaultOf(id), address(e));
+        vm.startPrank(creator);
+        e.payPart(id, 40 * U);
+        e.refund(id);
+        vm.stopPrank();
+        assertEq(e.vaultOf(id), address(e), "after the last payout and the refund");
+        e.withdrawCredit(id, address(e.deductionPolicy()));
+        assertEq(e.vaultOf(id), address(e), "after the credit is withdrawn");
+    }
+
     // ------------------------------------------------------------ section 7: profile
     /// Section 7, rule 7: the profile reports each task's asset, so a reader finds it
     /// through the escrow's `deductionPolicy()` without any getter on the escrow.

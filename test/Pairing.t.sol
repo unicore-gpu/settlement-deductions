@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {Test, Vm} from "forge-std/Test.sol";
+import {IERC165} from "forge-std/interfaces/IERC165.sol";
+import {ISettlementDeductionPolicy} from "../src/interfaces/ISettlementDeductionPolicy.sol";
 import {SettlementDeductionPolicy} from "../src/SettlementDeductionPolicy.sol";
 import {ISettlementDeductions, ISettlementCredit, ISettlementVault} from "../src/interfaces/ISettlementDeductions.sol";
 import {ExampleEscrow} from "../src/examples/ExampleEscrow.sol";
@@ -65,8 +67,18 @@ contract Creator {
     }
 }
 
+/// A task creator that is also its payee, and pays part then refunds the rest in one call.
+contract SelfPayee {
+    ExampleEscrow immutable e;
+    uint256 public id;
+    constructor(ExampleEscrow e_) { e = e_; }
+    function create(address asset, uint256 a) external { id = e.createTask(asset, a, address(this)); }
+    function assign(SettlementDeductionPolicy p, address r, uint16 bps) external { p.assignPayment(id, r, bps, 0); }
+    function payThenRefund(uint256 part) external { e.payPart(id, part); e.refund(id); }
+}
+
 /// Section 5, requirements 13 and 14: a reader that knows only this ERC pairs every
-/// PayoutSettled with the transfer that paid it, using the task's vault and asset.
+/// PayoutSettled for more than nothing with the transfer that paid it, using the task's vault and asset.
 contract PairingTest is Test {
     address constant WORKER = address(0xCAFE);
     address constant TREASURY = address(0x7EA5);
@@ -87,32 +99,44 @@ contract PairingTest is Test {
         creator.create(address(token), 1_000, WORKER);
     }
 
-    /// Pairs each PayoutSettled with the first transfer of the task's asset from its vault
-    /// to the payee, or the PayoutCredited, logged after it and before the next payout.
-    /// Returns how many payouts were paired.
+    /// Pairs each PayoutSettled for more than nothing with the first nonzero transfer of the
+    /// task's asset from its vault to the payee, or the PayoutCredited with the same task,
+    /// settlement and payee, logged after it and before
+    /// the escrow's next PayoutSettled or PayoutWithdrawn. Reads the asset from the policy
+    /// after checking through ERC-165 that it claims the profile. Returns how many were paired.
     function _pair(Vm.Log[] memory logs, uint256 id) internal view returns (uint256 paired) {
         address vault = ISettlementVault(address(e)).vaultOf(id);
-        address asset = e.assetOf(id);
+        address policy = e.deductionPolicy();
+        assertTrue(IERC165(policy).supportsInterface(0x01ffc9a7), "supports ERC-165");
+        assertFalse(IERC165(policy).supportsInterface(0xffffffff), "not a fallback answering every call");
+        assertTrue(IERC165(policy).supportsInterface(type(ISettlementDeductionPolicy).interfaceId), "claims the profile");
+        address asset = ISettlementDeductionPolicy(policy).assetOf(id);
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter != address(e) || logs[i].topics[0] != ISettlementCredit.PayoutSettled.selector) continue;
+            if (logs[i].emitter != address(e) || logs[i].topics[0] != ISettlementCredit.PayoutSettled.selector
+                || uint256(logs[i].topics[1]) != id) continue;
             address payee = address(uint160(uint256(logs[i].topics[3])));
             (uint256 amount, uint256 deducted) = abi.decode(logs[i].data, (uint256, uint256));
             uint256 net = amount - deducted;
+            if (net == 0) continue; // may have no transfer: nothing to pair
             bool found;
             for (uint256 j = i + 1; j < logs.length && !found; j++) {
                 Vm.Log memory l = logs[j];
-                if (l.emitter == address(e) && l.topics[0] == ISettlementCredit.PayoutSettled.selector) break;
+                if (l.emitter == address(e) && (l.topics[0] == ISettlementCredit.PayoutSettled.selector
+                    || l.topics[0] == ISettlementCredit.PayoutWithdrawn.selector)) break;
                 if (l.emitter == asset && l.topics[0] == HookToken.Transfer.selector
                     && address(uint160(uint256(l.topics[1]))) == vault
-                    && address(uint160(uint256(l.topics[2]))) == payee) {
+                    && address(uint160(uint256(l.topics[2]))) == payee
+                    && abi.decode(l.data, (uint256)) != 0) {
                     assertEq(abi.decode(l.data, (uint256)), net, "transfer = amount - deducted");
                     found = true;
-                } else if (l.emitter == address(e) && l.topics[0] == ISettlementCredit.PayoutCredited.selector) {
+                } else if (l.emitter == address(e) && l.topics[0] == ISettlementCredit.PayoutCredited.selector
+                    && l.topics[1] == logs[i].topics[1] && l.topics[2] == logs[i].topics[2]
+                    && l.topics[3] == logs[i].topics[3]) {
                     assertEq(abi.decode(l.data, (uint256)), net, "credited = amount - deducted");
                     found = true;
                 }
             }
-            assertTrue(found || net == 0, "every payout paired");
+            assertTrue(found, "every payout paired");
             paired++;
         }
     }
@@ -122,6 +146,32 @@ contract PairingTest is Test {
         assertEq(type(ISettlementVault).interfaceId, bytes4(0xdaa0bfba));
         assertEq(e.vaultOf(0), address(e));
         assertEq(e.assetOf(0), address(token));
+    }
+
+    function test_a_payout_that_nets_nothing_is_not_paired_with_a_refund_after_it() public {
+        Schedule s = new Schedule(); // no tax
+        address next = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
+        p = new SettlementDeductionPolicy(next, s, 10_000);
+        e = new ExampleEscrow(ISettlementDeductions(address(p)));
+        SelfPayee c = new SelfPayee(e);
+        token.mint(address(c), 100);
+        c.create(address(token), 100);
+        c.assign(p, address(0x1E4D), 10_000); // the whole payout to a lender
+        vm.recordLogs();
+        c.payThenRefund(40); // nets nothing, then 60 back to the same address
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(token.balanceOf(address(c)), 60, "the refund");
+        // The trap: after the payout's event, a transfer from the vault to the payee is logged.
+        bool settled;
+        uint256 trap;
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter == address(e) && logs[i].topics[0] == ISettlementCredit.PayoutSettled.selector) settled = true;
+            else if (settled && logs[i].emitter == address(token) && logs[i].topics[0] == HookToken.Transfer.selector
+                && address(uint160(uint256(logs[i].topics[1]))) == address(e)
+                && address(uint160(uint256(logs[i].topics[2]))) == address(c)) trap = abi.decode(logs[i].data, (uint256));
+        }
+        assertEq(trap, 60, "the refund follows the payout");
+        assertEq(_pair(logs, c.id()), 0, "nothing paired with the refund");
     }
 
     function test_several_payouts_to_one_payee_in_one_transaction_pair() public {
