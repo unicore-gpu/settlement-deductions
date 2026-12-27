@@ -7,7 +7,7 @@ import {ITaxSchedule} from "./ITaxSchedule.sol";
 /// @title  ISettlementDeductionPolicy — the optional reference-policy profile.
 /// @notice A deduction policy with a public tax schedule locked per task, payee-made
 ///         assignments (fees as a rate, repayments as a fixed sum) that only their
-///         recipient can release, one cap on all deductions together, and permissionless
+///         recipient can release or transfer, one cap on all deductions together, and permissionless
 ///         claims.
 interface ISettlementDeductionPolicy is ISettlementDeductions {
     /// Either a rate (`bps` > 0, applied to every payout) or a fixed sum (`remaining` > 0,
@@ -22,6 +22,8 @@ interface ISettlementDeductionPolicy is ISettlementDeductions {
     event PaymentAssigned(uint256 indexed taskId, address indexed payee,
                           address indexed recipient, uint16 bps, uint256 amount);
     event PaymentReleased(uint256 indexed taskId, address indexed payee, address indexed recipient);
+    event PaymentTransferred(uint256 indexed taskId, address indexed payee,
+                             address recipient, address indexed newRecipient);
     event Deducted(uint256 indexed taskId, uint256 indexed settlementId,
                    address indexed recipient, uint256 amount);
     event Claimed(uint256 indexed taskId, address indexed recipient, uint256 amount);
@@ -53,6 +55,11 @@ interface ISettlementDeductionPolicy is ISettlementDeductions {
     /// @notice Release every assignment to the caller on `payee`'s payouts on `taskId`.
     ///         Only the recipient can release.
     function release(uint256 taskId, address payee) external;
+
+    /// @notice Transfer every active assignment to the caller on `payee`'s payouts on `taskId`
+    ///         to `newRecipient`, keeping each one's place, rate and remaining sum. What was
+    ///         already deducted stays owed to the caller. Only the recipient can transfer.
+    function transferAssignment(uint256 taskId, address payee, address newRecipient) external;
 
     /// @notice Deducted for `recipient` on `taskId` and not yet claimed.
     function owedOf(uint256 taskId, address recipient) external view returns (uint256);

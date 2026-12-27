@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
 import {SettlementDeductionPolicy} from "../src/SettlementDeductionPolicy.sol";
 import {ISettlementDeductions, ISettlementCredit} from "../src/interfaces/ISettlementDeductions.sol";
 import {ISettlementDeductionPolicy} from "../src/interfaces/ISettlementDeductionPolicy.sol";
@@ -260,6 +260,117 @@ contract SettlementDeductionPolicyTest is Test {
         assertEq(list[0].recipient, referrer);
         assertEq(list[1].recipient, treasury);
         assertEq(list[2].recipient, creator, "new assignment served last");
+    }
+
+    // ------------------------------------------------ transfer of an assignment
+    /// Two payouts with the sale in between: place, rate and remaining sum are kept, and
+    /// what was deducted before the sale stays with the seller.
+    function test_transfer_keeps_the_place_and_the_remaining_sum() public {
+        (SettlementDeductionPolicy pp, ExampleEscrow ee) = _deploy(schedule, 3000); // cap 30%
+        address buyer = address(0xB0B);
+        vm.startPrank(creator);
+        usd.approve(address(ee), 200 * U);
+        uint256 id = ee.createTask(address(usd), 200 * U, worker);
+        vm.stopPrank();
+        vm.startPrank(worker);
+        pp.assignPayment(id, lender, 0, 50 * U);
+        pp.assignPayment(id, referrer, 0, 10 * U);
+        vm.stopPrank();
+        vm.prank(creator);
+        ee.payPart(id, 100 * U); // tax 1, lender 29, nothing left for the referrer
+
+        vm.expectEmit(address(pp));
+        emit ISettlementDeductionPolicy.PaymentTransferred(id, worker, lender, buyer);
+        vm.prank(lender);
+        pp.transferAssignment(id, worker, buyer);
+        ISettlementDeductionPolicy.Assignment[] memory list = pp.assignmentsOf(id, worker);
+        assertEq(list.length, 2);
+        assertEq(list[0].recipient, buyer, "same place");
+        assertEq(list[0].remaining, 21 * U, "same remaining sum");
+        assertEq(list[1].recipient, referrer);
+
+        vm.prank(creator);
+        ee.payPart(id, 100 * U); // tax 1, buyer 21, referrer 8
+        assertEq(pp.owedOf(id, lender), 29 * U, "deducted before the transfer");
+        assertEq(pp.owedOf(id, buyer), 21 * U);
+        assertEq(pp.owedOf(id, referrer), 8 * U, "still served after the buyer");
+        pp.claim(id, lender);
+        pp.claim(id, buyer);
+        assertEq(usd.balanceOf(lender), 29 * U);
+        assertEq(usd.balanceOf(buyer), 21 * U);
+    }
+
+    function test_transfer_rules() public {
+        uint256 id = _task(100 * U);
+        vm.startPrank(worker);
+        p.assignPayment(id, lender, 0, 10 * U);
+        p.assignPayment(id, referrer, 200, 0);
+        p.assignPayment(id, lender, 100, 0);
+        vm.expectRevert("Deductions: nothing to transfer"); // not even the payee
+        p.transferAssignment(id, worker, rando);
+        vm.stopPrank();
+        vm.prank(rando);
+        vm.expectRevert("Deductions: nothing to transfer");
+        p.transferAssignment(id, worker, creator);
+
+        vm.startPrank(lender);
+        vm.expectRevert("Deductions: bad recipient");
+        p.transferAssignment(id, worker, address(0));
+        vm.expectRevert("Deductions: bad recipient");
+        p.transferAssignment(id, worker, worker);
+        vm.expectRevert("Deductions: bad recipient");
+        p.transferAssignment(id, worker, lender);
+        p.transferAssignment(id, worker, rando); // both of the lender's, and only those
+        vm.expectRevert("Deductions: nothing to transfer");
+        p.transferAssignment(id, worker, creator);
+        vm.expectRevert("Deductions: nothing to release"); // the right went with it
+        p.release(id, worker);
+        vm.stopPrank();
+        ISettlementDeductionPolicy.Assignment[] memory list = p.assignmentsOf(id, worker);
+        assertEq(list[0].recipient, rando);
+        assertEq(list[1].recipient, referrer);
+        assertEq(list[2].recipient, rando);
+        assertEq(list[2].bps, 100, "rate kept");
+
+        vm.prank(rando);
+        p.release(id, worker);
+        _pay(id);
+        assertEq(usd.balanceOf(worker), 97 * U, "tax and referral fee only");
+    }
+
+    function test_a_finished_assignment_cannot_be_transferred() public {
+        uint256 id = _task(100 * U);
+        vm.prank(worker);
+        p.assignPayment(id, lender, 0, 10 * U);
+        vm.prank(creator);
+        escrow.payPart(id, 50 * U);
+        vm.prank(lender);
+        vm.expectRevert("Deductions: nothing to transfer");
+        p.transferAssignment(id, worker, rando);
+    }
+
+    /// The new recipient's balance is allocated by the transfer, not by the payout.
+    function test_a_payout_after_a_transfer_creates_no_storage() public {
+        uint256 id = _task(100 * U);
+        vm.prank(worker);
+        p.assignPayment(id, lender, 0, 10 * U);
+        vm.prank(lender);
+        p.transferAssignment(id, worker, rando);
+        vm.prank(creator);
+        vm.startStateDiffRecording();
+        escrow.pay(id);
+        Vm.AccountAccess[] memory acc = vm.stopAndReturnStateDiff();
+        uint256 writes;
+        for (uint256 i = 0; i < acc.length; i++) {
+            Vm.StorageAccess[] memory s = acc[i].storageAccesses;
+            for (uint256 j = 0; j < s.length; j++) {
+                if (s[j].account != address(p) || !s[j].isWrite) continue;
+                writes++;
+                assertTrue(s[j].previousValue != bytes32(0), "a payout wrote a slot that was zero");
+            }
+        }
+        assertGt(writes, 0);
+        assertEq(p.owedOf(id, rando), 10 * U);
     }
 
     function test_claim_cannot_be_reentered_through_the_asset() public {

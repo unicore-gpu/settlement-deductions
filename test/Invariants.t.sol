@@ -9,7 +9,7 @@ import {BlockingUSD} from "./Hardening.t.sol";
 
 /// Drives an escrow and its policy through random sequences of everything any party can
 /// do: create, assign, pay in parts, refund, withdraw credit as a stranger, claim, release,
-/// and change the tax rate. Keeps ghost totals to check against.
+/// transfer an assignment and change the tax rate. Keeps ghost totals to check against.
 contract Handler is Test {
     USD public usd;
     Schedule public schedule;
@@ -32,6 +32,7 @@ contract Handler is Test {
     uint256 public claims;
     uint256 public compactions;
     uint256 public releases;
+    uint256 public transfers;
     uint256 public strangerWithdrawals;
     uint256 public payeeCredits;      // payouts that were credited because the payee was blocked
     uint256 public payeeWithdrawals;
@@ -200,6 +201,33 @@ contract Handler is Test {
             else _assertSame(got[k], list[k]);
         }
         releases++;
+    }
+
+    function transferAssignment(uint256 taskSeed, uint256 w, uint256 r, uint256 to) external {
+        (bool ok, uint256 id) = _taskAt(taskSeed);
+        if (!ok) return;
+        address payee = w % 4 == 3 ? workers[w % 3] : payeeOf[id];
+        address rec = recipients[r % 3];
+        address next = recipients[(r % 3 + 1 + to % 2) % 3]; // one of the other two
+        SettlementDeductionPolicy.Assignment[] memory list = p.assignmentsOf(id, payee);
+        bool active;
+        for (uint256 k = 0; k < list.length; k++) {
+            if (list[k].recipient == rec && _active(list[k])) active = true;
+        }
+        if (!active) return;
+        uint256 owedRec = p.owedOf(id, rec);
+        uint256 owedNext = p.owedOf(id, next);
+        vm.prank(rec);
+        p.transferAssignment(id, payee, next);
+        SettlementDeductionPolicy.Assignment[] memory got = p.assignmentsOf(id, payee);
+        assertEq(got.length, list.length, "transfer adds and removes nothing");
+        for (uint256 k = 0; k < list.length; k++) {
+            if (list[k].recipient == rec && _active(list[k])) list[k].recipient = next;
+            _assertSame(got[k], list[k]);
+        }
+        assertEq(p.owedOf(id, rec), owedRec, "what was deducted stays");
+        assertEq(p.owedOf(id, next), owedNext, "nothing moves to the new recipient");
+        transfers++;
     }
 
     /// The asset's issuer blocks or unblocks a payee: payouts to it are then credited.

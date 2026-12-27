@@ -27,9 +27,9 @@ The specification is in [ERC-draft.md](ERC-draft.md). Status: **Draft**, submitt
 | `src/interfaces/ISettlementDeductions.sol` | The policy interface, the escrow's credit interface (`ISettlementCredit`) and `ISettlementVault`, which says where each task's funds leave from |
 | `src/interfaces/ISettlementDeductionPolicy.sol` | The optional reference-policy profile |
 | `src/interfaces/ITaxSchedule.sol` | A tax schedule the reference policy reads at task creation |
-| `src/SettlementDeductionPolicy.sol` | Reference policy: tax locked per task, payee-made assignments only their recipient can release, one cap, permissionless claims |
+| `src/SettlementDeductionPolicy.sol` | Reference policy: tax locked per task, payee-made assignments only their recipient can release or transfer, one cap, permissionless claims |
 | `src/examples/ExampleEscrow.sol` | The smallest escrow meeting the escrow requirements, with partial payouts and refunds (illustration only) |
-| `test/` | Foundry unit, fuzz and invariant tests: every normative rule, the worked example, cap carry-over, partial payouts, refunds, release, withdrawal by third parties, failing, starved and noisy policies, payees that refuse payment, no storage created at payout, re-entry, interface identifiers. They pass under the current gas schedule and under EIP-8037/8038 (`forge test --evm-version amsterdam`) |
+| `test/` | Foundry unit, fuzz and invariant tests: every normative rule, the worked example, cap carry-over, partial payouts, refunds, release, transfer of an assignment, withdrawal by third parties, failing, starved and noisy policies, payees that refuse payment, no storage created at payout, re-entry, interface identifiers. They pass under the current gas schedule and under EIP-8037/8038 (`forge test --evm-version amsterdam`) |
 
 A copy of ERC-8414's reference implementation with the escrow side built in is at
 [garyyang-finchip/task-token-standard#7](https://github.com/garyyang-finchip/task-token-standard/pull/7), kept open as

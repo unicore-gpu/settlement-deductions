@@ -19,7 +19,8 @@ import {ITaxSchedule} from "./interfaces/ITaxSchedule.sol";
 ///         escrow carries it and nobody can create a task around it. Fees and
 ///         repayments belong to the payee: only the payee can assign part of its own
 ///         payouts on a task, and only the recipient can release an assignment, which is
-///         what lets a lender advance money against a task already won.
+///         what lets a lender advance money against a task already won. The recipient can
+///         also transfer it, in place, so that a lender can sell or refinance it.
 ///
 ///         All deductions together are capped at maxDeductionBps of the payout; a
 ///         repayment cut by the cap carries over to the payee's next payout on the task.
@@ -31,7 +32,7 @@ import {ITaxSchedule} from "./interfaces/ITaxSchedule.sol";
 ///
 ///         Settlement creates no storage: `deductions` writes no slot that is zero. The
 ///         recipients' balances and the task's total are allocated before the payout, in
-///         `onTaskCreated` or `assignPayment`, and hold ALLOCATED + value from then on; an
+///         `onTaskCreated`, `assignPayment` or `transferAssignment`, and hold ALLOCATED + value from then on; an
 ///         assignment's remaining sum is written only while it is nonzero. Where creating
 ///         storage is priced as state gas that a call's gas limit may not cap (EIP-8037),
 ///         the escrow's fixed gas budget therefore still bounds everything the policy does.
@@ -131,6 +132,24 @@ contract SettlementDeductionPolicy is ISettlementDeductionPolicy {
         }
         require(released, "Deductions: nothing to release");
         emit PaymentReleased(taskId, payee, msg.sender);
+    }
+
+    /// @inheritdoc ISettlementDeductionPolicy
+    function transferAssignment(uint256 taskId, address payee, address newRecipient) external {
+        require(newRecipient != address(0) && newRecipient != payee && newRecipient != msg.sender,
+                "Deductions: bad recipient");
+        Assignment[] storage list = _assignments[taskId][payee];
+        bool transferred;
+        for (uint256 k = 0; k < list.length; k++) {
+            Assignment storage a = list[k];
+            if (a.recipient == msg.sender && (a.bps > 0 || a.remaining > 0)) {
+                a.recipient = newRecipient;
+                transferred = true;
+            }
+        }
+        require(transferred, "Deductions: nothing to transfer");
+        if (_owed[taskId][newRecipient] == 0) _owed[taskId][newRecipient] = ALLOCATED; // see contract notice
+        emit PaymentTransferred(taskId, payee, msg.sender, newRecipient);
     }
 
     /// Drops exhausted and released assignments, keeping the order of the rest.
