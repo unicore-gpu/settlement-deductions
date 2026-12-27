@@ -411,7 +411,7 @@ contract SpecCoverageTest is Test {
     }
 
     // ------------------------------------------------------------ section 7: profile
-    /// Section 7, rule 7: the profile reports each task's asset, so a reader finds it
+    /// Section 7, rule 8: the profile reports each task's asset, so a reader finds it
     /// through the escrow's `deductionPolicy()` without any getter on the escrow.
     function test_the_profile_reports_each_tasks_asset() public {
         (SettlementDeductionPolicy p, ExampleEscrow e) = _deploy(schedule, 5000);

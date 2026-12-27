@@ -11,7 +11,7 @@ contract InterfaceIdsTest is Test {
     function test_interface_ids() public pure {
         assertEq(type(ISettlementDeductions).interfaceId, bytes4(0x77f547ff));
         assertEq(type(ISettlementCredit).interfaceId, bytes4(0x3a440a3e));
-        assertEq(type(ISettlementDeductionPolicy).interfaceId, bytes4(0xfd0d0bd6));
+        assertEq(type(ISettlementDeductionPolicy).interfaceId, bytes4(0xb85d5c8f));
         assertEq(type(ITaxSchedule).interfaceId, bytes4(0xbbb356a6));
         assertEq(type(ISettlementVault).interfaceId, bytes4(0xdaa0bfba));
     }
